@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 - herdr-sessionsearch as an optional backend: when `herdr-sessionsearch list --json` answers, the list comes from its index; otherwise `index.js` lists as before (also after a 90 s timeout on a first index build).
 - Full-text search of what was said: a `/` query and Enter, or Tab, runs `search --json` and shows the matching text under each result.
-- Sessions from other machines, with the machine's name on the row and their own group; resuming runs `ssh -t <target> 'cd <folder> && <resume command>'` in a new tab (the Session's ssh `target`, else the machine name).
+- Sessions from other machines, with the machine's name on the row and their own group; resuming runs `ssh -t <target> 'cd <folder> && <resume command>'` in a new tab (the Session's ssh `target`, else the machine name). A host that ssh could read as an option, or with whitespace or control characters, is refused, and `--` comes before it.
 - Claude desktop app sessions: an `app` tag, archived ones shown with an `archived` tag, and **Open in Claude app** (`open "claude://code/continue?session=<id>"`, macOS). App-only records (no transcript on disk) show by title and folder and only open in the app.
 - A details view: folder, branch, machine, agent, id, updated, turns, and for a local Claude Code transcript its cost, models and pull requests (`index.js facts`).
 - A short summary in the details, from herdr-sessionsearch's cache or made on open with `claude -p --model claude-haiku-5-5`, with progress and errors inline. Never in the background.
@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 - Docked, a click on a session opens its details; the popup still resumes on click, with a hover button for the details. A docked block reloads when it is shown again (for example as a tab of a side panel stack).
 - Enter in the search box opens the first session shown.
+- Docked, the view fills its block's full width; the popup keeps its fixed size.
+- Full-text search passes the typed words after `--`, so a word starting with `-` is searched for, not read as an option.
 - `index.js` is found through `appHome()`, so `HERDR_APP_HOME` is respected, and its Claude rows carry the transcript `path`.
 
 ## [0.2.2] - 2026-11-22

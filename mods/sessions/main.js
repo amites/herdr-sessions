@@ -7,7 +7,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, panes, exec, home, appHome, run, theme, props, closeOverlay, openOverlay, notify, layout, checking, window } from "herdr";
 import {
-  BIN, STR, AGENTS, agentOf, fromContract, desktopOnly, haystack, groupKey, isSearch, searchArgs, desktopArgv,
+  BIN, STR, AGENTS, agentOf, fromContract, desktopOnly, hostError, haystack, groupKey, isSearch, searchArgs, desktopArgv,
   resumeTab, freshTab, menuItems, ago, detailFacts, summaryFlow, makeSummary, SUMMARY_STEPS, blockPath, pathShown,
 } from "./logic.mjs";
 
@@ -137,7 +137,7 @@ export default class Sessions extends View {
     this.collapsed = {};
     this.links = loadLinks();
     [this.browser, this.mode] = loadChoice();
-    this.notice = ""; // id of a live row whose terminal was not found
+    this.notice = null; // { id, text }: why a row did not open (running outside herdr, a refused ssh target)
     this.hint = ""; // inline hint of the claude.ai section
     this.linkHov = "";
     this.hov = ""; // key of the hovered group heading
@@ -151,7 +151,7 @@ export default class Sessions extends View {
       const text = this.input.value().trim();
       this.filter = (this.bin && isSearch(text) ? text.replace(/^\/+/, "") : text).toLowerCase();
       if (this.search && text !== this.search.query) this.search = null;
-      this.notice = "";
+      this.notice = null;
       this.hint = "";
       cx.notify();
     });
@@ -216,9 +216,10 @@ export default class Sessions extends View {
 
   // A click (popup) or Enter: open it. Docked, a click shows its details instead.
   activate(s, cx) {
-    this.notice = "";
+    this.notice = null;
     if (!openSession(s)) {
-      if (s.live) { this.notice = s.id; cx?.notify(); }
+      const text = s.live && s.local !== false ? "running outside herdr" : hostError(s);
+      if (text) { this.notice = { id: s.id, text }; cx?.notify(); }
       return;
     }
     if (this.popup) closeOverlay(props()?.overlay); // get out of the way once a session opens
@@ -394,7 +395,7 @@ export default class Sessions extends View {
         .when(s.local === false && !!s.machine, (el) => el.child(this.tag(s.machine, t.muted)))
         .when(!!s.desktop, (el) => el.child(this.tag(STR.app, t.dim)))
         .when(!!s.desktop?.archived, (el) => el.child(this.tag(STR.archived, t.dim)))
-        .when(!hot, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(this.notice === s.id ? "running outside herdr" : ago(s.mtime))))
+        .when(!hot, (el) => el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(this.notice?.id === s.id ? this.notice.text : ago(s.mtime))))
         .when(hot, (el) => el.child(this.popup
           ? this.tool(`info-${s.machine}-${s.id}`, "info", "Details", t, (cx) => other(cx))
           : this.tool(`play-${s.machine}-${s.id}`, desktopOnly(s) ? "external" : "play", desktopOnly(s) ? STR.openApp : STR.resume, t, (cx) => other(cx)))))
@@ -402,7 +403,9 @@ export default class Sessions extends View {
   }
 
   newSession(g) {
-    run("tab.new", freshTab(g));
+    const tab = freshTab(g);
+    if (!tab) return notify({ title: "Could not start a session", body: hostError(g) ?? g.cwd, level: "error", timeout: 6000 });
+    run("tab.new", tab);
     if (this.popup) closeOverlay(props()?.overlay);
   }
 
@@ -510,7 +513,7 @@ export default class Sessions extends View {
   // "claude.ai" section: pinned links, then the two defaults. Fixed under the list, capped in height.
   linksView(t) {
     const hot = this.linkHov === "head";
-    return v_flex().flex_none().border_t(1).border_color(t.border).px(6).pb(6)
+    return v_flex().w_full().flex_none().border_t(1).border_color(t.border).px(6).pb(6)
       .child(h_flex().id("links-head").gap(4).items_center().h(24).px(10).mt(4)
         .on_hover((on, cx) => {
           if (on && this.linkHov !== "head") { this.linkHov = "head"; cx.notify(); }
@@ -583,7 +586,7 @@ export default class Sessions extends View {
     const prs = (d.facts?.prs ?? []).filter((p) => /^https:\/\//.test(p.url));
     const appArgv = s.desktop ? desktopArgv(s, window()?.platform) : null;
     const tags = [agentOf(s).label, s.local === false ? s.machine : "", s.desktop ? STR.app : "", s.desktop?.archived ? STR.archived : ""].filter(Boolean);
-    return v_flex().flex_1().min_h(0)
+    return v_flex().w_full().flex_1().min_h(0)
       .child(h_flex().h(30).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().id("details-back").w(18).flex_none().cursor_pointer().text_color(t.muted).hover((x) => x.text_color(t.foreground))
           .on_click((_e, cx) => { this.details = null; cx.notify(); }).tooltip("Back (Esc)").child("←"))
@@ -597,7 +600,7 @@ export default class Sessions extends View {
             .when(!desktopOnly(s), (el) => el.child(this.button("details-resume", s.live ? "Go to session" : `▶ ${STR.resume}`, t, (cx) => this.activate(s, cx), true)))
             .when(!!s.desktop, (el) => el.child(this.button("details-app", STR.openApp, t, () => { if (openInApp(s) && this.popup) closeOverlay(props()?.overlay); }, desktopOnly(s), appArgv ? null : "macOS only")))
             .child(this.button("details-copy", "Copy ▾", t, () => this.openMenu(s, false))))
-          .when(this.notice === s.id, (el) => el.child(div().text_size(12).text_color(t.blocked).child("Running outside herdr")))
+          .when(this.notice?.id === s.id, (el) => el.child(div().text_size(12).text_color(t.blocked).child(this.notice?.text ?? "")))
           .when(!!s.snippet, (el) => el.child(div().text_size(12).text_color(t.muted).child(String(s.snippet).replace(/\s+/g, " "))))
           .children([this.summaryView(s, t)].filter(Boolean))
           .child(v_flex().gap(6).pt(12).border_t(1).border_color(t.border).text_size(12)
@@ -622,7 +625,7 @@ export default class Sessions extends View {
     this.watchShown(cx);
     const agentRow = this.agentRow(t); // first: it may reset a stale agent filter
     const groups = this.groups();
-    const list = v_flex().flex_1().min_h(0).px(6).pb(8).overflow_y_scrollbar();
+    const list = v_flex().w_full().flex_1().min_h(0).px(6).pb(8).overflow_y_scrollbar();
     const note = (text, color = t.dim) => list.child(div().p(10).text_size(11).text_color(color).child(text));
     const typed = this.input.value().trim();
     if (this.search) {
@@ -643,7 +646,7 @@ export default class Sessions extends View {
         else if (e.key === "escape" && this.details) { this.details = null; cx.stop_propagation(); cx.notify(); } // then the details
         else if (e.key === "tab" && this.bin && typed && !this.details) { cx.stop_propagation(); this.fullSearch(cx); } // Tab: full-text search
       })
-      .when(this.popup, (e) => e.w_full().h(560), (e) => e.size_full()).bg(this.popup ? t.popover : t.surface).text_size(12)
+      .when(this.popup, (e) => e.w_full().h(560), (e) => e.size_full().min_w(0).items_stretch()).bg(this.popup ? t.popover : t.surface).text_size(12)
       .child(h_flex().items_center().gap(6).px(14).pt(12).pb(8)
         .child(div().flex_1().text_size(12.5).font_semibold().text_color(t.foreground).child("Sessions"))
         .child(div().id("sessions-sort").p(4).rounded(5).cursor_pointer()

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   fromContract, desktopOnly, haystack, groupKey, isSearch, searchArgs, desktopUrl, desktopArgv, resumeTab, freshTab,
   resumeCommand, menuItems, detailFacts, formatCost, modelName, tildePath, getSummary, makeSummary, summaryFlow,
-  blockPath, pathShown, shellWord, STR, SUMMARY_MODEL, DESKTOP_URL,
+  blockPath, pathShown, shellWord, hostError, STR, SUMMARY_MODEL, DESKTOP_URL,
 } from "../mods/sessions/logic.mjs";
 
 const LOCAL = { machine: "m5", local: true, agent: "claude", id: "abc-1", path: "/srv/demo/t/abc-1.jsonl", cwd: "/srv/demo/api", branch: "feat/x", title: "Fix login", updated: 1000, turns: 4, snippet: null, desktop: null };
@@ -45,8 +45,9 @@ test("a / prefix asks for a full-text search", () => {
   assert.equal(isSearch("/redirect"), true);
   assert.equal(isSearch("  /x"), true);
   assert.equal(isSearch("login"), false);
-  assert.deepEqual(searchArgs("/login  redirect"), ["search", "--json", "login", "redirect"]);
-  assert.deepEqual(searchArgs("plain words"), ["search", "--json", "plain", "words"]);
+  assert.deepEqual(searchArgs("/login  redirect"), ["search", "--json", "--", "login", "redirect"]);
+  assert.deepEqual(searchArgs("plain words"), ["search", "--json", "--", "plain", "words"]);
+  assert.deepEqual(searchArgs("/ --help x"), ["search", "--json", "--", "--help", "x"]);
   assert.equal(searchArgs("/  "), null);
 });
 
@@ -60,22 +61,40 @@ test("desktop link: only app ids, only on macOS, as argv", () => {
 
 test("resume: local tab in the folder, remote over ssh, nothing for app-only", () => {
   assert.deepEqual(resumeTab(fromContract(LOCAL)), { name: "Fix login", folder: "/srv/demo/api", argv: ["claude", "--resume", "abc-1"] });
-  assert.deepEqual(resumeTab(fromContract(REMOTE)), { name: "Fix login", argv: ["ssh", "-t", "m1", "cd '/srv/my app' && codex --no-daemon resume r-2"] });
-  assert.deepEqual(resumeTab(fromContract({ ...REMOTE, agent: "pi" })).argv[3], "cd '/srv/my app' && pi --session r-2");
+  assert.deepEqual(resumeTab(fromContract(REMOTE)), { name: "Fix login", argv: ["ssh", "-t", "--", "m1", "cd '/srv/my app' && codex --no-daemon resume r-2"] });
+  assert.deepEqual(resumeTab(fromContract({ ...REMOTE, agent: "pi" })).argv[4], "cd '/srv/my app' && pi --session r-2");
   assert.equal(resumeTab(fromContract(APP_ONLY)), null);
   assert.equal(resumeTab(fromContract({ ...REMOTE, machine: "" })), null);
-  assert.equal(resumeTab(fromContract({ ...REMOTE, target: "dev@m1.lan" })).argv[2], "dev@m1.lan");
-  assert.equal(resumeTab(fromContract({ ...REMOTE, machine: "", target: "dev@m1.lan" })).argv[2], "dev@m1.lan");
+  assert.equal(resumeTab(fromContract({ ...REMOTE, target: "dev@m1.lan" })).argv[3], "dev@m1.lan");
+  assert.equal(resumeTab(fromContract({ ...REMOTE, machine: "", target: "dev@m1.lan" })).argv[3], "dev@m1.lan");
   assert.equal(resumeCommand(fromContract(LOCAL)), "cd /srv/demo/api && claude --resume abc-1");
-  assert.equal(resumeCommand(fromContract(REMOTE)), `ssh -t m1 'cd '\\''/srv/my app'\\'' && codex --no-daemon resume r-2'`);
+  assert.equal(resumeCommand(fromContract(REMOTE)), `ssh -t -- m1 'cd '\\''/srv/my app'\\'' && codex --no-daemon resume r-2'`);
   assert.equal(shellWord("it's"), `'it'\\''s'`);
+});
+
+test("ssh targets that ssh could read as options, or with spaces or control characters, are refused", () => {
+  for (const bad of ["-oProxyCommand=evil", "-p", "host name", "host\tx", "host\nx", "h\x00", "h\x7f"]) {
+    for (const s of [fromContract({ ...REMOTE, target: bad }), fromContract({ ...REMOTE, target: null, machine: bad })]) {
+      assert.equal(resumeTab(s), null, bad);
+      assert.match(hostError(s), /^Refused ssh target/);
+      assert.equal(resumeCommand(s), null);
+      const item = menuItems(s)[0];
+      assert.equal(item.off, true);
+      assert.match(item.value, /^Refused ssh target/);
+    }
+    const g = { project: "api", cwd: "/srv", local: false, machine: "m1", target: bad, items: [fromContract(REMOTE)] };
+    assert.equal(freshTab(g), null);
+  }
+  assert.equal(hostError(fromContract({ ...REMOTE, machine: "" })), "No machine to connect to");
+  assert.equal(hostError(fromContract(LOCAL)), null);
+  assert.equal(hostError(fromContract({ ...REMOTE, target: "dev@m1-b.example" })), null);
 });
 
 test("new session in a group: local folder, or ssh for another machine", () => {
   const g = { project: "api", cwd: "/srv/demo/api", local: true, items: [fromContract(LOCAL)] };
   assert.deepEqual(freshTab(g), { name: "api", folder: "/srv/demo/api", argv: ["claude"] });
-  assert.deepEqual(freshTab({ ...g, local: false, machine: "m1", items: [fromContract(REMOTE)] }).argv, ["ssh", "-t", "m1", "cd /srv/demo/api && codex --no-daemon"]);
-  assert.equal(freshTab({ ...g, local: false, machine: "m1", target: "dev@m1.lan", items: [fromContract(REMOTE)] }).argv[2], "dev@m1.lan");
+  assert.deepEqual(freshTab({ ...g, local: false, machine: "m1", items: [fromContract(REMOTE)] }).argv, ["ssh", "-t", "--", "m1", "cd /srv/demo/api && codex --no-daemon"]);
+  assert.equal(freshTab({ ...g, local: false, machine: "m1", target: "dev@m1.lan", items: [fromContract(REMOTE)] }).argv[3], "dev@m1.lan");
 });
 
 test("right-click menu items", () => {
@@ -86,7 +105,7 @@ test("right-click menu items", () => {
   assert.deepEqual(keys(menuItems(fromContract(APP_ONLY), { platform: "macos" })), ["resume-off", "app", "id", "command-off", "path-off", "folder"]);
   assert.deepEqual(keys(menuItems(fromContract(LOCAL), { resume: false })), ["id", "command", "path", "folder"]);
   const cmd = menuItems(fromContract(REMOTE)).find((i) => i.key === "command");
-  assert.match(cmd.copy, /^ssh -t m1 /);
+  assert.match(cmd.copy, /^ssh -t -- m1 /);
   assert.equal(menuItems(fromContract(REMOTE))[0].value, "on m1");
 });
 

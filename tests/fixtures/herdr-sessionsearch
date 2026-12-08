@@ -16,7 +16,7 @@ const store = process.env.FIXTURE_STORE;
 const saved = () => { try { return JSON.parse(fs.readFileSync(store, "utf8")); } catch { return {}; } };
 if (cmd === "list") out(SESSIONS);
 else if (cmd === "search") {
-  const words = args.filter((a) => a !== "--json").map((w) => w.toLowerCase());
+  const words = args.filter((a) => a !== "--json" && a !== "--").map((w) => w.toLowerCase());
   out(SESSIONS.filter((s) => words.every((w) => s.title.toLowerCase().includes(w))).map((s) => ({ ...s, snippet: `…we talked about ${s.title.toLowerCase()}…` })));
 } else if (cmd === "summary") {
   const [sub, ...rest] = args;

@@ -78,7 +78,8 @@ export const groupKey = (s) => (s.local === false ? `${s.machine}:${s.cwd}` : s.
 export const isSearch = (text) => String(text).trimStart().startsWith("/");
 export function searchArgs(text) {
   const words = String(text).trim().replace(/^\/+/, "").split(/\s+/).filter(Boolean);
-  return words.length ? ["search", "--json", ...words] : null;
+  // `--` ends the options: a typed word starting with "-" stays a word.
+  return words.length ? ["search", "--json", "--", ...words] : null;
 }
 
 // The Claude desktop app's link for a session, or null when its id is not one the app makes.
@@ -94,14 +95,25 @@ export function desktopArgv(s, platform) {
 
 // What resuming runs: a `tab.new` argument object, or null (a desktop-only record has nothing to resume).
 // Local: the agent in the session's folder. Another machine: ssh to its target (else its name), cd, resume.
+// A host is refused when ssh could read it as an option ("-oProxyCommand=…") or it holds spaces or
+// control characters; the argv also puts `--` before it.
 const sshHost = (x) => x.target || x.machine;
+const safeHost = (h) => !!h && !h.startsWith("-") && !/[\s\x00-\x1f\x7f]/.test(h);
+// Why a session from another machine cannot be resumed, or null.
+export function hostError(x) {
+  if (x?.local !== false) return null;
+  const h = sshHost(x);
+  if (!h) return "No machine to connect to";
+  return safeHost(h) ? null : `Refused ssh target: ${JSON.stringify(h).slice(0, 60)}`;
+}
+const sshArgv = (x, cwd, argv) => ["ssh", "-t", "--", sshHost(x), `cd ${shellWord(cwd || "~")} && ${shellLine(argv)}`];
 export function resumeTab(s) {
   if (!s?.id || desktopOnly(s)) return null;
   const argv = agentOf(s).resume(s.id);
   const name = String(s.title || "").slice(0, 40);
   if (s.local === false) {
-    if (!sshHost(s)) return null;
-    return { name, argv: ["ssh", "-t", sshHost(s), `cd ${shellWord(s.cwd || "~")} && ${shellLine(argv)}`] };
+    if (hostError(s)) return null;
+    return { name, argv: sshArgv(s, s.cwd, argv) };
   }
   return { name, folder: s.cwd, argv };
 }
@@ -109,7 +121,7 @@ export function resumeTab(s) {
 // A new session in a group's folder, with the agent of its newest session (items are newest first).
 export function freshTab(g) {
   const argv = agentOf(g.items?.[0]).fresh;
-  if (g.local === false) return { name: g.project, argv: ["ssh", "-t", sshHost(g), `cd ${shellWord(g.cwd || "~")} && ${shellLine(argv)}`] };
+  if (g.local === false) return hostError(g) ? null : { name: g.project, argv: sshArgv(g, g.cwd, argv) };
   return { name: g.project, folder: g.cwd, argv };
 }
 
@@ -127,7 +139,7 @@ export function menuItems(s, { platform, resume = true } = {}) {
   const out = [];
   if (resume) {
     const tab = resumeTab(s);
-    out.push({ key: "resume", label: STR.resume, value: s.local === false ? `on ${s.machine}` : "in a new tab", off: !tab });
+    out.push({ key: "resume", label: STR.resume, value: hostError(s) ?? (s.local === false ? `on ${s.machine}` : "in a new tab"), off: !tab });
   }
   if (s.desktop) {
     const argv = desktopArgv(s, platform);
