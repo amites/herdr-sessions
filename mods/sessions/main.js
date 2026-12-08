@@ -19,6 +19,9 @@ const setPref = (k, v) => { try { localStorage.setItem(`sessions.${k}`, v); } ca
 const DEFAULT_LINKS = [["Projects", "https://claude.ai/projects"], ["Chats", "https://claude.ai/recents"]];
 // The search index: the block's `bin` prop, else the `sessions.bin` pref, else herdr-sessionsearch on the PATH.
 const binary = () => props()?.bin || pref("bin", "") || BIN;
+// Where cargo and pipx-style installs put it, for an app whose PATH lacks those folders.
+const INSTALLED = [".cargo/bin", ".local/bin"].map((dir) => () => `${home()}/${dir}/${BIN}`);
+const binaries = () => [...new Set([binary(), ...(props()?.bin || pref("bin", "") ? [] : INSTALLED.map((at) => at()))])];
 const errText = (e) => String(e?.message ?? e).slice(0, 160);
 const run_ = (cmd, args, opts) => exec(cmd, args, opts);
 // index.js marks which local Claude sessions are running (herdr-sessionsearch does not know).
@@ -170,14 +173,16 @@ export default class Sessions extends View {
     this.loading = true;
     if (!quiet) cx.notify(); // quiet: called from render, which must not notify
     cx.spawn(async (cx) => {
-      const bin = binary();
+      let bin = null;
       let rows = null;
-      try {
-        // The first list on an empty index scans every transcript (half a minute on a big history);
-        // later ones answer in well under a second. A timeout falls back to index.js.
-        const r = await exec(bin, ["list", "--json"], { timeout: 90000 });
-        if (r.code === 0) rows = JSON.parse(r.stdout || "[]").map(fromContract);
-      } catch {} // not installed (or not JSON): the built-in reader
+      for (const candidate of binaries()) {
+        try {
+          // The first list on an empty index scans every transcript (half a minute on a big history);
+          // later ones answer in well under a second. A timeout falls back to index.js.
+          const r = await exec(candidate, ["list", "--json"], { timeout: 90000 });
+          if (r.code === 0) { rows = JSON.parse(r.stdout || "[]").map(fromContract); bin = candidate; break; }
+        } catch {} // not there (or not JSON): try the next, then the built-in reader
+      }
       this.bin = rows ? bin : null;
       try {
         if (rows) this.sessions = await markLive(rows);

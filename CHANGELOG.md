@@ -21,6 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Enter in the search box opens the first session shown.
 - Docked, the view fills its block's full width; the popup keeps its fixed size.
 - Full-text search passes the typed words after `--`, so a word starting with `-` is searched for, not read as an option.
+- herdr-sessionsearch is also looked for in `~/.cargo/bin` and `~/.local/bin`, for an app whose PATH lacks them.
 - `index.js` is found through `appHome()`, so `HERDR_APP_HOME` is respected, and its Claude rows carry the transcript `path`.
 
 ## [0.2.2] - 2026-11-22
