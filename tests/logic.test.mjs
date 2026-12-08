@@ -64,6 +64,8 @@ test("resume: local tab in the folder, remote over ssh, nothing for app-only", (
   assert.deepEqual(resumeTab(fromContract({ ...REMOTE, agent: "pi" })).argv[3], "cd '/srv/my app' && pi --session r-2");
   assert.equal(resumeTab(fromContract(APP_ONLY)), null);
   assert.equal(resumeTab(fromContract({ ...REMOTE, machine: "" })), null);
+  assert.equal(resumeTab(fromContract({ ...REMOTE, target: "dev@m1.lan" })).argv[2], "dev@m1.lan");
+  assert.equal(resumeTab(fromContract({ ...REMOTE, machine: "", target: "dev@m1.lan" })).argv[2], "dev@m1.lan");
   assert.equal(resumeCommand(fromContract(LOCAL)), "cd /srv/demo/api && claude --resume abc-1");
   assert.equal(resumeCommand(fromContract(REMOTE)), `ssh -t m1 'cd '\\''/srv/my app'\\'' && codex --no-daemon resume r-2'`);
   assert.equal(shellWord("it's"), `'it'\\''s'`);
@@ -73,6 +75,7 @@ test("new session in a group: local folder, or ssh for another machine", () => {
   const g = { project: "api", cwd: "/srv/demo/api", local: true, items: [fromContract(LOCAL)] };
   assert.deepEqual(freshTab(g), { name: "api", folder: "/srv/demo/api", argv: ["claude"] });
   assert.deepEqual(freshTab({ ...g, local: false, machine: "m1", items: [fromContract(REMOTE)] }).argv, ["ssh", "-t", "m1", "cd /srv/demo/api && codex --no-daemon"]);
+  assert.equal(freshTab({ ...g, local: false, machine: "m1", target: "dev@m1.lan", items: [fromContract(REMOTE)] }).argv[2], "dev@m1.lan");
 });
 
 test("right-click menu items", () => {

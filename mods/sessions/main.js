@@ -351,7 +351,7 @@ export default class Sessions extends View {
       if (this.agent !== "all" && (s.agent ?? "claude") !== this.agent) continue;
       if (!this.search && q && !haystack(s).includes(q)) continue;
       const key = groupKey(s);
-      if (!by.has(key)) by.set(key, { key, cwd: s.cwd, project: s.project, worktree: s.worktree, machine: s.machine, local: s.local !== false, items: [] });
+      if (!by.has(key)) by.set(key, { key, cwd: s.cwd, project: s.project, worktree: s.worktree, machine: s.machine, target: s.target, local: s.local !== false, items: [] });
       by.get(key).items.push(s);
     }
     const out = [...by.values()]; // already sorted by date: most recent folder first

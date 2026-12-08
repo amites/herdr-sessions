@@ -58,7 +58,7 @@ export function fromContract(r) {
     id: String(r.id ?? ""), cwd, project: base(cwd), worktree: /[\\/]\.claude[\\/]worktrees[\\/]/.test(cwd),
     title: r.title || desktop?.title || STR.untitled, name: "", last: "", branch: r.branch || "",
     mtime: Number(r.updated) || 0, live: false, agent: r.agent || "claude",
-    machine: r.machine || "", local: r.local !== false, path: r.path ?? null,
+    machine: r.machine || "", target: r.target || null, local: r.local !== false, path: r.path ?? null,
     turns: typeof r.turns === "number" ? r.turns : null, snippet: r.snippet ?? null, desktop,
   };
 }
@@ -93,14 +93,15 @@ export function desktopArgv(s, platform) {
 }
 
 // What resuming runs: a `tab.new` argument object, or null (a desktop-only record has nothing to resume).
-// Local: the agent in the session's folder. Another machine: ssh there, cd, resume (folder: this computer's home).
+// Local: the agent in the session's folder. Another machine: ssh to its target (else its name), cd, resume.
+const sshHost = (x) => x.target || x.machine;
 export function resumeTab(s) {
   if (!s?.id || desktopOnly(s)) return null;
   const argv = agentOf(s).resume(s.id);
   const name = String(s.title || "").slice(0, 40);
   if (s.local === false) {
-    if (!s.machine) return null;
-    return { name, argv: ["ssh", "-t", s.machine, `cd ${shellWord(s.cwd || "~")} && ${shellLine(argv)}`] };
+    if (!sshHost(s)) return null;
+    return { name, argv: ["ssh", "-t", sshHost(s), `cd ${shellWord(s.cwd || "~")} && ${shellLine(argv)}`] };
   }
   return { name, folder: s.cwd, argv };
 }
@@ -108,7 +109,7 @@ export function resumeTab(s) {
 // A new session in a group's folder, with the agent of its newest session (items are newest first).
 export function freshTab(g) {
   const argv = agentOf(g.items?.[0]).fresh;
-  if (g.local === false) return { name: g.project, argv: ["ssh", "-t", g.machine, `cd ${shellWord(g.cwd || "~")} && ${shellLine(argv)}`] };
+  if (g.local === false) return { name: g.project, argv: ["ssh", "-t", sshHost(g), `cd ${shellWord(g.cwd || "~")} && ${shellLine(argv)}`] };
   return { name: g.project, folder: g.cwd, argv };
 }
 
