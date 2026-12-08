@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// A stand-in for herdr-sessionsearch in tests: contract-shaped JSON from demo data.
+// `summary put` saves to the file named by FIXTURE_STORE; `summary get` reads it back.
+const fs = require("fs");
+const NOW = 1796248234319;
+const S = (o) => ({ machine: "m5", target: null, local: true, agent: "claude", path: null, branch: "", turns: 4, snippet: null, desktop: null, ...o });
+const SESSIONS = [
+  S({ id: "11111111-aaaa-4bbb-8ccc-000000000001", path: "/srv/demo/.claude/projects/-srv-demo-api/11111111-aaaa-4bbb-8ccc-000000000001.jsonl", cwd: "/srv/demo/api", branch: "feat/login", title: "Fix the login redirect", updated: NOW - 60000 }),
+  S({ id: "22222222-aaaa-4bbb-8ccc-000000000002", machine: "m1", target: "demo@m1.example", local: false, agent: "codex", path: "/srv/demo/.codex/sessions/r.jsonl", cwd: "/srv/demo/api", title: "Tune the cache", updated: NOW - 3600000, turns: 9 }),
+  S({ id: "33333333-aaaa-4bbb-8ccc-000000000003", cwd: "/srv/demo/web", title: "Dark mode", updated: NOW - 7200000, desktop: { id: "local_0f1e2d3c-aaaa-4bbb-8ccc-000000000003", title: "Dark mode", archived: true, transcript: true } }),
+  S({ id: "44444444-aaaa-4bbb-8ccc-000000000004", cwd: "/srv/demo/web", title: "Plan the release", updated: NOW - 86400000, turns: null, desktop: { id: "local_0f1e2d3c-aaaa-4bbb-8ccc-000000000004", title: "Plan the release", archived: false, transcript: false } }),
+];
+const [cmd, ...args] = process.argv.slice(2);
+const out = (v) => process.stdout.write(JSON.stringify(v));
+const store = process.env.FIXTURE_STORE;
+const saved = () => { try { return JSON.parse(fs.readFileSync(store, "utf8")); } catch { return {}; } };
+if (cmd === "list") out(SESSIONS);
+else if (cmd === "search") {
+  const words = args.filter((a) => a !== "--json" && a !== "--").map((w) => w.toLowerCase());
+  out(SESSIONS.filter((s) => words.every((w) => s.title.toLowerCase().includes(w))).map((s) => ({ ...s, snippet: `…we talked about ${s.title.toLowerCase()}…` })));
+} else if (cmd === "summary") {
+  const [sub, ...rest] = args;
+  const ids = rest.filter((a) => a !== "--json");
+  const key = ids.slice(0, 3).join("/");
+  if (!SESSIONS.some((s) => `${s.machine}/${s.agent}/${s.id}` === key)) { process.stderr.write("unknown session"); process.exit(1); }
+  if (sub === "get") out(saved()[key] ?? null);
+  else if (sub === "text") process.stdout.write(process.env.FIXTURE_EMPTY ? "" : "user: fix the login redirect\nassistant: done, the redirect keeps the path\n");
+  else if (sub === "put") {
+    const model = rest[rest.indexOf("--model") + 1];
+    const all = saved();
+    all[key] = { summary: fs.readFileSync(0, "utf8"), model, stamp: "1:4", created: NOW };
+    fs.writeFileSync(store, JSON.stringify(all));
+  } else process.exit(2);
+} else { process.stderr.write("usage"); process.exit(2); }

@@ -1,5 +1,7 @@
 // Lists agent sessions (Claude Code, Codex, Antigravity) by reading what each CLI already keeps on
 // disk. Only the head and tail of each transcript are read. Prints JSON. No dependencies, no cache.
+// Also, each run on a click: `live` (running Claude session ids), `facts <transcript>` (cost, models and
+// pull requests of one Claude transcript) and `feed <text> <command...>` (runs a command with <text> on stdin).
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -34,7 +36,7 @@ function session(agent, f) {
     id: f.id, cwd: f.cwd, project: base(f.cwd),
     worktree: /[\/]\.claude[\/]worktrees[\/]/.test(f.cwd),
     title: f.title || "(untitled)", name: f.name || "", last: (f.last || "").slice(0, 200),
-    branch: f.branch || "", mtime: f.mtime, live: !!f.live, agent,
+    branch: f.branch || "", mtime: f.mtime, live: !!f.live, agent, path: f.path || null,
   };
 }
 
@@ -58,7 +60,7 @@ function readClaude(file) {
     if (!cwd) return null;
     return session("claude", {
       id: path.basename(file, ".jsonl"), cwd, title: title || last.slice(0, 80), name, last, branch,
-      mtime: Math.floor(st.mtimeMs),
+      mtime: Math.floor(st.mtimeMs), path: file,
     });
   } finally {
     fs.closeSync(fd);
@@ -175,12 +177,63 @@ function agy() {
   return [...out.values()];
 }
 
+// ---- Facts of one Claude transcript: the last cost record and the pull requests ---------------
+// Reads the whole file once, in 1 MB chunks, and parses only lines that name those records.
+
+function facts(file) {
+  if (!file.endsWith(".jsonl")) throw new Error("not a transcript");
+  const fd = fs.openSync(file, "r");
+  let cost = null, rest = "";
+  const prs = new Map();
+  const look = (line) => {
+    if (!line.includes('"cost-state"') && !line.includes('"pr-link"')) return;
+    let r;
+    try { r = JSON.parse(line); } catch { return; }
+    if (r?.type === "cost-state") cost = r;
+    else if (r?.type === "pr-link" && typeof r.prUrl === "string" && r.prUrl.startsWith("https://") && !prs.has(r.prUrl)) {
+      prs.set(r.prUrl, { number: Number.isInteger(r.prNumber) ? r.prNumber : null, url: r.prUrl.slice(0, 500), repo: typeof r.prRepository === "string" ? r.prRepository.slice(0, 200) : null });
+    }
+  };
+  try {
+    const b = Buffer.alloc(1024 * 1024);
+    for (let pos = 0, n; (n = fs.readSync(fd, b, 0, b.length, pos)) > 0; pos += n) {
+      const lines = (rest + b.toString("utf8", 0, n)).split("\n");
+      rest = lines.pop();
+      lines.forEach(look);
+    }
+    look(rest);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+  const usage = cost?.modelUsage;
+  return {
+    cost: num(cost?.totalCostUSD), duration: num(cost?.totalDuration),
+    models: usage && typeof usage === "object" ? Object.keys(usage).map((m) => m.slice(0, 100)).sort() : [],
+    prs: [...prs.values()],
+  };
+}
+
 // ---- Run: one agent failing never hides the others ------------------------------------------
 
 process.removeAllListeners("warning"); // node:sqlite prints an "experimental" warning on stderr
-const all = [];
-for (const read of [claude, codex, agy]) {
-  try { all.push(...read()); } catch {}
+const [mode, ...rest] = process.argv.slice(2);
+if (mode === "live") {
+  process.stdout.write(JSON.stringify([...liveIds()]));
+} else if (mode === "facts") {
+  process.stdout.write(JSON.stringify(facts(rest[0] || "")));
+} else if (mode === "feed") {
+  // exec has no stdin: this pipes <text> into <command> and passes its output and exit code back.
+  const r = require("child_process").spawnSync(rest[1], rest.slice(2), { input: rest[0], encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+  if (r.error) { process.stderr.write(String(r.error.message)); process.exit(127); }
+  process.stdout.write(r.stdout || "");
+  process.stderr.write(r.stderr || "");
+  process.exit(r.status ?? 1);
+} else {
+  const all = [];
+  for (const read of [claude, codex, agy]) {
+    try { all.push(...read()); } catch {}
+  }
+  all.sort((a, b) => b.mtime - a.mtime);
+  process.stdout.write(JSON.stringify(all));
 }
-all.sort((a, b) => b.mtime - a.mtime);
-process.stdout.write(JSON.stringify(all));
