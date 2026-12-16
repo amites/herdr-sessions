@@ -3,3 +3,5 @@ Thumbs.db
 *.bak*
 *.error
 node_modules/
+jsconfig.json
+*.d.ts

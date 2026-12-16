@@ -1,0 +1,7 @@
+#!/usr/bin/env node
+// A stand-in for `claude -p` in tests: summarizes stdin by its length, records its arguments.
+const fs = require("fs");
+const text = fs.readFileSync(0, "utf8");
+if (process.env.FIXTURE_ARGS) fs.writeFileSync(process.env.FIXTURE_ARGS, JSON.stringify(process.argv.slice(2)));
+if (process.env.FIXTURE_FAIL) { process.stderr.write("Not logged in"); process.exit(1); }
+process.stdout.write(`Stub summary of ${text.length} characters.\n`);

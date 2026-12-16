@@ -19,6 +19,7 @@ Zero dependencies (only Node and git), one file per piece, no build, nothing per
 - Update `README.md` and `README.es.md` together, and `CHANGELOG.md` under `[Unreleased]`.
 - No absolute paths (drive, user) in what is versioned.
 - Conventional Commits in English (`feat:`, `fix:`, `docs:`), no co-author lines.
+- Run the tests: `node --test tests/*.test.mjs` (pure logic in `mods/sessions/logic.mjs`; `tests/fixtures/` holds stand-ins for `herdr-sessionsearch` and `claude`, so nothing real runs).
 - Quick checks:
 
 ```sh

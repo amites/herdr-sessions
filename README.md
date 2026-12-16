@@ -24,6 +24,8 @@ A [herdr](https://herdr.dev) mod: a popup with every Claude Code, Codex and Anti
 - **A visible button** in the top bar, plus `Ctrl+Shift+S`, so you never have to remember a key.
 - **Popup or docked**: a popup by default (`Ctrl+Shift+S`), so it fits any layout; it can also be docked as a side panel.
 - **Follows your theme**: it only uses the active layout's colors.
+- **Details and a right-click menu**: the info button on a row (or a click, when docked) shows the session's folder, branch, machine, agent, id, when it was updated, turns and, for a local Claude Code session, its cost, models and pull requests. Right-click a row for Resume, Open in Claude app, and copy the session ID, resume command, transcript path or folder.
+- **Full-text search, other machines and the Claude app** when [herdr-sessionsearch](#with-herdr-sessionsearch-optional) is installed: search what was said, resume sessions from other machines over ssh, open Claude desktop app sessions in the app, and read a short AI summary in the details.
 - **Light by design**: one Node script, no dependencies, no timers and no background process. It reads on open and when you press refresh.
 
 ## Install
@@ -58,7 +60,24 @@ Merge `mods/sessions/keys.json` into your `keys.json` (it binds `Ctrl+Shift+S`),
 { "id": "sessions", "type": "block", "content": { "mod": "sessions" }, "size": { "px": 300 }, "hidden": true }
 ```
 
-Then `layout.toggle:sessions` shows or hides it.
+Then `layout.toggle:sessions` shows or hides it. It also works as one tab of a side panel `stack` (next to Files and Changes): it reloads whenever the stack switches back to it. Docked, a click on a session shows its details (with a Resume button) and the hover button resumes; in the popup it is the other way round.
+
+Optional block props: `"bin"` (the herdr-sessionsearch command, when it is not on the `PATH`) and `"block"` (this block's id, only when the layout has more than one `sessions` block):
+
+```json
+{ "id": "sessions", "type": "block", "content": { "mod": "sessions", "props": { "bin": "herdr-sessionsearch" } } }
+```
+
+## With herdr-sessionsearch (optional)
+
+When the `herdr-sessionsearch` command answers `list --json`, the list comes from its index instead of `index.js`:
+
+- **Search what was said**: type `/` and your words, then Enter, or type anything and press Tab. Results show the matching text under the title. Plain typing still filters titles, folders and branches.
+- **Other machines**: rows from another machine carry its name and sit in their own group. Resuming one opens a tab that runs `ssh -t <target> 'cd <folder> && claude --resume <id>'` (or the Codex / Pi equivalent), where the target is the ssh target herdr-sessionsearch reports for that machine, else its name.
+- **Claude desktop app sessions**: they carry an `app` tag, and archived ones also show, tagged `archived`. Enter or a click resumes them in herdr as usual; **Open in Claude app** (details or right-click) runs `open "claude://code/continue?session=<id>"` (macOS). A session the app lists but whose transcript is not on this computer shows by title and folder, and opening it is its only action. The app ignores these links when its "entry points" setting is off.
+- **Summaries**: opening the details shows the cached summary, or makes one right then: the conversation text goes to `claude -p --model claude-haiku-5-5` (no tools, hooks or MCP, not saved as a session). It runs with `--setting-sources ""`, so your Claude settings files are not read: a claude.ai (OAuth) login works, an `apiKeyHelper` in settings does not and is cached by herdr-sessionsearch until the session changes. Nothing is summarized in the background.
+
+The first `list` on an empty index scans every transcript and can take half a minute; later ones are fast. If it times out (90 s), the list falls back to `index.js`. Without the command there is no full-text search, no other machines and no summaries; everything else works as before. Running sessions are still marked by `index.js live`.
 
 ## How it works
 
@@ -70,7 +89,7 @@ Each agent already keeps its history on disk, and `index.js` reads it (one small
 | Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (header only) and `~/.codex/session_index.jsonl` for names; newest 200 | `codex --no-daemon resume <id>` |
 | Antigravity | `~/.gemini/antigravity-cli/conversation_summaries.db` (and the IDE one in `~/.gemini/antigravity`), read-only through Node's built-in `node:sqlite`; newest 200 | `agy --conversation <id>` |
 
-It prints JSON. It never writes, never sends anything over the network and ignores sub-agent transcripts.
+It prints JSON. It never writes, never sends anything over the network and ignores sub-agent transcripts. On a click it also answers `live` (running Claude Code sessions), `facts <transcript>` (cost, models and pull requests of one Claude Code session, read once when its details open) and `feed <text> <command>` (passes text on stdin, for the summary).
 
 ## Limits
 
